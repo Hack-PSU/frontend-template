@@ -1,11 +1,11 @@
 "use client";
 
 import {
-  RegistrationEntity,
   useAppleWalletCreatePass,
   useFirebase,
   useFlagGetOne,
   useRegistrationUpdateApplicationStatus,
+  useRegistrationUpdateTextOptIn,
   useTeamGetAll,
   useUserGetMyInfo,
   useUserGetOne,
@@ -28,6 +28,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
 	User,
@@ -44,6 +45,7 @@ import {
 	Lock,
 	GraduationCap,
 	HelpCircle,
+	MessageSquare,
 	Shield,
 	Upload,
 } from "lucide-react";
@@ -118,7 +120,11 @@ function getRoleName(role: number): string {
 export default function Profile() {
 	const { isAuthenticated, user, logout, isLoading, token } = useFirebase();
 	const router = useRouter();
-	const { isLoading: isUserLoading, data: userData } = useUserGetMyInfo();
+	const {
+		isLoading: isUserLoading,
+		data: userData,
+		refetch: refetchUserData,
+	} = useUserGetMyInfo();
 	const { data: teams } = useTeamGetAll();
 	const [now, setNow] = useState(() => Date.now());
 
@@ -134,6 +140,8 @@ export default function Profile() {
 	const { mutateAsync: uploadResume, isPending: isUploadingResume } =
 		useUserPatchOne();
 
+	const { mutateAsync: patchTextOptIn } = useRegistrationUpdateTextOptIn();
+
 	const {
 		mutateAsync: patchApplicationStatus,
 		isPending: isPatchingApplicationStatus,
@@ -142,6 +150,8 @@ export default function Profile() {
 	const [showQRCode, setShowQRCode] = useState(false);
 	const [showResumeModal, setShowResumeModal] = useState(false);
 	const [resumeFile, setResumeFile] = useState<File | null>(null);
+	const [textOptInDraft, setTextOptInDraft] = useState<boolean | null>(null);
+	const [isSavingTextOptIn, setIsSavingTextOptIn] = useState(false);
 	const [rsvpConfirmOpen, setRsvpConfirmOpen] = useState(false);
 	const [rsvpPendingStatus, setRsvpPendingStatus] = useState<
 		"confirmed" | "declined" | null
@@ -360,7 +370,39 @@ export default function Profile() {
 		}
 	};
 
-	const registration = userData?.registration as RegistrationEntity | undefined;
+	const registration = userData?.registration;
+	const savedTextOptIn =
+		registration != null &&
+		"textOptIn" in registration &&
+		registration.textOptIn === true;
+
+	const handleTextOptInSave = async () => {
+		if (!user || !registration || textOptInDraft === null || isSavingTextOptIn) {
+			return;
+		}
+
+		const textOptIn = textOptInDraft;
+		setIsSavingTextOptIn(true);
+		try {
+			await patchTextOptIn({ userId: user.uid, data: { textOptIn } });
+			const { isError: profileRefreshFailed } = await refetchUserData();
+			setTextOptInDraft(null);
+			if (profileRefreshFailed) {
+				toast.warning("Preference saved. Refresh the page to see the update.");
+				return;
+			}
+			toast.success(
+				textOptIn
+					? "Text updates turned on."
+					: "You opted out of text updates."
+			);
+		} catch {
+			toast.error("Couldn't update your text preference. Please try again.");
+		} finally {
+			setIsSavingTextOptIn(false);
+		}
+	};
+
 	const rsvpDeadline = registration?.rsvpDeadline;
 	const isOnTime = typeof rsvpDeadline === "number" && rsvpDeadline >= now;
 	const showRsvp = registration?.applicationStatus === "accepted" && isOnTime;
@@ -831,6 +873,17 @@ export default function Profile() {
 								</Button>
 
 								<Button
+									onClick={() => setTextOptInDraft(savedTextOptIn)}
+									className="w-full"
+									variant="default"
+									size="lg"
+									disabled={!registration}
+								>
+									<MessageSquare className="mr-2 h-4 w-4" />
+									Update Text Opt-In
+								</Button>
+
+								<Button
 									onClick={() => setShowResumeModal(true)}
 									className="w-full"
 									variant="default"
@@ -990,6 +1043,60 @@ export default function Profile() {
 											Upload
 										</>
 									)}
+								</Button>
+							</div>
+						</div>
+					</DialogContent>
+				</Dialog>
+
+				{/* Text Opt-In Modal */}
+				<Dialog
+					open={textOptInDraft !== null}
+					onOpenChange={(open) => {
+						if (!open && !isSavingTextOptIn) setTextOptInDraft(null);
+					}}
+				>
+					<DialogContent className="sm:max-w-md">
+						<DialogHeader>
+							<DialogTitle>Update Text Opt-In</DialogTitle>
+							<DialogDescription>
+								Choose whether to receive text messages from HackPSU about event
+								updates and announcements.
+							</DialogDescription>
+						</DialogHeader>
+						<div className="space-y-4 py-4">
+							<div className="flex items-center gap-3">
+								<Checkbox
+									id="profile-text-opt-in"
+									checked={textOptInDraft === true}
+									onCheckedChange={(checked) =>
+										setTextOptInDraft(checked === true)
+									}
+									disabled={isSavingTextOptIn}
+								/>
+								<Label htmlFor="profile-text-opt-in">Receive text updates</Label>
+							</div>
+							<div className="flex justify-end space-x-2 pt-2">
+								<Button
+									variant="outline"
+									onClick={() => setTextOptInDraft(null)}
+									disabled={isSavingTextOptIn}
+								>
+									Cancel
+								</Button>
+								<Button
+									onClick={handleTextOptInSave}
+									disabled={
+											!registration ||
+											textOptInDraft === null ||
+											textOptInDraft === savedTextOptIn ||
+											isSavingTextOptIn
+									}
+								>
+									{isSavingTextOptIn && (
+										<Loader2 className="mr-2 h-4 w-4 animate-spin" />
+									)}
+									{isSavingTextOptIn ? "Saving..." : "Save Preference"}
 								</Button>
 							</div>
 						</div>
