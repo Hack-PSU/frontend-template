@@ -90,14 +90,19 @@ export default function RegistrationPage() {
 	const replaceUserMutation = useUserReplaceOne();
 	const createRegistrationMutation = useUserRegisterUser();
 	const { data: hackathon } = useHackathonGetForStatic();
+	const { data: registrationsFlagData, isLoading: isLoadingRegistrationsFlag } =
+		useFlagGetOne("Registrations");
 	const { data: psuRegisterFlagData, isLoading: isLoadingPSURegisterFlag } =
 		useFlagGetOne("PSURegister");
 
 	useEffect(() => {
 		// if user data is still loading, do not redirect
 		if (isUserInfoLoading) return;
+		if (!registrationsFlagData?.isEnabled) {
+			router.push("/");
+		}
 		if (userInfo && userInfo.registration) router.push("/profile");
-	}, [userInfo, isUserInfoLoading, router]);
+	}, [userInfo, router]);
 
 	// Refs for sections
 	const personalInfoRef = useRef<HTMLDivElement>(null);
@@ -461,10 +466,7 @@ export default function RegistrationPage() {
 			userData.resume = formData.resume;
 		}
 
-		const registrationData: CreateUserRegistrationEntity & {
-			time: number;
-			textOptIn: boolean;
-		} = {
+		const registrationData: CreateUserRegistrationEntity = {
 			age: formData.age,
 			educationalInstitutionType: formData.educationalInstitutionType,
 			academicYear: formData.academicYear,
