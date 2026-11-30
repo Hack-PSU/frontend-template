@@ -57,6 +57,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import RsvpQrDialog from "@/components/RsvpQrDialog";
 
 // Role definitions matching AuthGuard
 enum Role {
@@ -143,6 +144,7 @@ export default function Profile() {
 	const [showResumeModal, setShowResumeModal] = useState(false);
 	const [resumeFile, setResumeFile] = useState<File | null>(null);
 	const [rsvpConfirmOpen, setRsvpConfirmOpen] = useState(false);
+	const [rsvpQrOpen, setRsvpQrOpen] = useState(false);
 	const [rsvpPendingStatus, setRsvpPendingStatus] = useState<
 		"confirmed" | "declined" | null
 	>(null);
@@ -198,32 +200,33 @@ export default function Profile() {
 	}, []);
 
 	// Handle add-to-Google Wallet click
-	const handleAddToGoogleWallet = async () => {
+	const handleAddToGoogleWallet = async (): Promise<boolean> => {
 		try {
 			if (!user) {
 				toast.error("Please sign in to add to Google Wallet");
-				return;
+				return false;
 			}
 
 			const response = await createWalletPass({ id: user.uid });
 			if (response?.walletLink) {
 				window.open(response.walletLink, "_blank");
 				toast.success("Google Wallet pass created successfully!");
-			} else {
-				throw new Error("No wallet link received");
+				return true;
 			}
+			throw new Error("No wallet link received");
 		} catch (error) {
 			console.error("Error creating wallet pass:", error);
 			toast.error("Failed to create Google Wallet pass. Please try again.");
+			return false;
 		}
 	};
 
 	// Handle add-to-Apple Wallet click
-	const handleAddToAppleWallet = async () => {
+	const handleAddToAppleWallet = async (): Promise<boolean> => {
 		try {
 			if (!user) {
 				toast.error("Please sign in to add to Apple Wallet");
-				return;
+				return false;
 			}
 
 			const response = await createAppleWalletPass({ id: user.uid });
@@ -238,9 +241,11 @@ export default function Profile() {
 			URL.revokeObjectURL(blobUrl);
 
 			toast.success("Apple Wallet pass downloaded successfully!");
+			return true;
 		} catch (error) {
 			console.error("Error creating Apple Wallet pass:", error);
 			toast.error("Failed to create Apple Wallet pass. Please try again.");
+			return false;
 		}
 	};
 
@@ -378,7 +383,12 @@ export default function Profile() {
 
 	const openRsvpConfirm = (status: "confirmed" | "declined") => {
 		setRsvpPendingStatus(status);
-		setRsvpConfirmOpen(true);
+		// Attending users must save their QR code before the RSVP is sent.
+		if (status === "confirmed") {
+			setRsvpQrOpen(true);
+		} else {
+			setRsvpConfirmOpen(true);
+		}
 	};
 
 	const handleRsvpConfirm = async () => {
@@ -394,6 +404,7 @@ export default function Profile() {
 					: "Your response has been recorded."
 			);
 			setRsvpConfirmOpen(false);
+			setRsvpQrOpen(false);
 			setRsvpPendingStatus(null);
 		} catch (error) {
 			console.error("RSVP error:", error);
@@ -407,6 +418,7 @@ export default function Profile() {
 						: "Failed to submit RSVP. Please try again."
 			);
 			setRsvpConfirmOpen(false);
+			setRsvpQrOpen(false);
 			setRsvpPendingStatus(null);
 		}
 	};
@@ -996,7 +1008,23 @@ export default function Profile() {
 					</DialogContent>
 				</Dialog>
 
-				{/* RSVP confirmation modal */}
+				{/* RSVP "Yes" modal: QR code must be saved before submitting */}
+				<RsvpQrDialog
+					open={rsvpQrOpen}
+					onOpenChange={(open) => {
+						setRsvpQrOpen(open);
+						if (!open) setRsvpPendingStatus(null);
+					}}
+					qrValue={`HACKPSU_${user.uid}`}
+					onAddToGoogleWallet={handleAddToGoogleWallet}
+					onAddToAppleWallet={handleAddToAppleWallet}
+					isCreatingGoogleWallet={isCreatingGoogleWallet}
+					isCreatingAppleWallet={isCreatingAppleWallet}
+					onConfirm={handleRsvpConfirm}
+					isSubmitting={isPatchingApplicationStatus}
+				/>
+
+				{/* RSVP decline confirmation modal */}
 				<Dialog
 					open={rsvpConfirmOpen}
 					onOpenChange={(open) => {
